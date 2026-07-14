@@ -45,6 +45,7 @@ fi
 docker compose --env-file .env.local up -d postgres clickhouse minio
 docker compose --env-file .env.local build python-build
 docker compose --env-file .env.local run --rm migrate
-docker compose --env-file .env.local run --rm --no-deps cli bootstrap --write-env /state/.env.local
+docker compose --env-file .env.local run --rm --no-deps \
+  --user "$(id -u):$(id -g)" cli bootstrap --write-env /state/.env.local
 
 echo "RunSentry local state initialized. Run 'make up' next."

@@ -24,7 +24,7 @@ migrate:
 	$(COMPOSE) run --rm migrate
 
 bootstrap:
-	$(COMPOSE) run --rm cli bootstrap --write-env /state/.env.local
+	$(COMPOSE) run --rm --user "$$(id -u):$$(id -g)" cli bootstrap --write-env /state/.env.local
 
 demo:
 	$(COMPOSE) --profile judge up -d ollama
