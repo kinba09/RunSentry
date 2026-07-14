@@ -1,0 +1,33 @@
+[project]
+name = "runsentry-api"
+version = "0.1.0"
+description = "RunSentry versioned control-plane and query API"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "argon2-cffi>=23,<26",
+  "fastapi>=0.115,<1",
+  "prometheus-client>=0.22,<1",
+  "runsentry-canonical-schema",
+  "runsentry-config-core",
+  "runsentry-eval-core",
+  "runsentry-storage-core",
+  "sqlalchemy[asyncio]>=2.0.40,<3",
+  "structlog>=25,<26",
+  "uvicorn[standard]>=0.34,<1",
+]
+
+[tool.uv.sources]
+runsentry-canonical-schema = { workspace = true }
+runsentry-config-core = { workspace = true }
+runsentry-eval-core = { workspace = true }
+runsentry-storage-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "runsentry_api"
+
+[project.scripts]
+runsentry-api = "runsentry_api.main:run"

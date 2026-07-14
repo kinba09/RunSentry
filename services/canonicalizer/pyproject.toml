@@ -1,0 +1,30 @@
+[project]
+name = "runsentry-canonicalizer"
+version = "0.1.0"
+description = "Authenticated OTLP persistence boundary for RunSentry"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "opentelemetry-proto>=1.34,<2",
+  "prometheus-client>=0.22,<1",
+  "protobuf>=6,<7",
+  "runsentry-config-core",
+  "runsentry-storage-core",
+  "sqlalchemy[asyncio]>=2.0.40,<3",
+  "structlog>=25,<26",
+  "uvicorn[standard]>=0.34,<1",
+]
+
+[tool.uv.sources]
+runsentry-config-core = { workspace = true }
+runsentry-storage-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "runsentry_canonicalizer"
+
+[project.scripts]
+runsentry-canonicalizer = "runsentry_canonicalizer.main:run"

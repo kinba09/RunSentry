@@ -1,0 +1,21 @@
+scenarios:
+  - basic_chat
+  - streaming_llm_call
+  - single_tool_call
+  - multiple_tool_calls
+  - parallel_tool_calls
+  - nested_tool_calls
+  - tool_failure
+  - model_failure
+  - timeout
+  - retrieval
+  - reranking
+  - memory_read
+  - memory_write
+  - multi_agent_handoff
+  - interrupted_session
+  - duplicate_event
+  - out_of_order_event
+  - missing_parent
+  - oversized_payload
+  - redacted_payload

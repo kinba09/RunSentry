@@ -1,0 +1,310 @@
+name: runsentry
+
+x-python-image: &python-image
+  image: runsentry-python:local
+
+x-runsentry-env: &runsentry-env
+  RUNSENTRY_DATABASE_URL: ${RUNSENTRY_DATABASE_URL}
+  RUNSENTRY_CLICKHOUSE_URL: ${RUNSENTRY_CLICKHOUSE_URL}
+  RUNSENTRY_CLICKHOUSE_DATABASE: ${RUNSENTRY_CLICKHOUSE_DATABASE}
+  RUNSENTRY_CLICKHOUSE_USER: ${RUNSENTRY_CLICKHOUSE_USER}
+  RUNSENTRY_CLICKHOUSE_PASSWORD: ${RUNSENTRY_CLICKHOUSE_PASSWORD}
+  RUNSENTRY_S3_ENDPOINT_URL: ${RUNSENTRY_S3_ENDPOINT_URL}
+  RUNSENTRY_S3_ACCESS_KEY: ${RUNSENTRY_S3_ACCESS_KEY}
+  RUNSENTRY_S3_SECRET_KEY: ${RUNSENTRY_S3_SECRET_KEY}
+  RUNSENTRY_API_URL: ${RUNSENTRY_API_URL:-http://api:8000}
+  RUNSENTRY_ADMIN_EMAIL: ${RUNSENTRY_ADMIN_EMAIL:-admin@localhost}
+  RUNSENTRY_ADMIN_PASSWORD: ${RUNSENTRY_ADMIN_PASSWORD:-}
+  RUNSENTRY_INGESTION_KEY: ${RUNSENTRY_INGESTION_KEY:-not-initialized}
+  RUNSENTRY_JUDGE_BASE_URL: ${RUNSENTRY_JUDGE_BASE_URL:-http://ollama:11434/v1}
+  RUNSENTRY_JUDGE_MODEL: ${RUNSENTRY_JUDGE_MODEL:-}
+  RUNSENTRY_LOG_LEVEL: ${RUNSENTRY_LOG_LEVEL:-INFO}
+
+services:
+  python-build:
+    <<: *python-image
+    build:
+      context: .
+      dockerfile: deploy/docker/python.Dockerfile
+    profiles: ["build"]
+    command: ["true"]
+
+  postgres:
+    image: postgres:18.4-bookworm@sha256:b403bafdebf3f7027c15ceefbfc46899f575096549f549650b3fb2ab9a6a6930
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3.12.3@sha256:1f7cd090d5c4e2b8bfe0ea5d8ae6125937e1d932c6371b4d25fbd6088829dc9c
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--query", "SELECT 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+
+  minio:
+    image: minio/minio:RELEASE.2025-06-13T11-33-47Z@sha256:064117214caceaa8d8a90ef7caa58f2b2aeb316b5156afe9ee8da5b4d83e12c8
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+
+  migrate:
+    <<: *python-image
+    environment: *runsentry-env
+    command:
+      - /bin/sh
+      - -ec
+      - >-
+        runsentry-storage
+        --database-url "$${RUNSENTRY_DATABASE_URL}"
+        --clickhouse-url "$${RUNSENTRY_CLICKHOUSE_URL}"
+        --clickhouse-database "$${RUNSENTRY_CLICKHOUSE_DATABASE}"
+        --clickhouse-user "$${RUNSENTRY_CLICKHOUSE_USER}"
+        --clickhouse-password "$${RUNSENTRY_CLICKHOUSE_PASSWORD}"
+    depends_on:
+      postgres: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+    restart: "no"
+
+  canonicalizer:
+    <<: *python-image
+    command: ["runsentry-canonicalizer"]
+    environment: *runsentry-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      minio: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health/ready')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+
+  worker:
+    <<: *python-image
+    command: ["runsentry-worker"]
+    environment: *runsentry-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      minio: { condition: service_healthy }
+    restart: unless-stopped
+    stop_grace_period: 30s
+    security_opt: ["no-new-privileges:true"]
+
+  api:
+    <<: *python-image
+    command: ["runsentry-api"]
+    environment: *runsentry-env
+    ports:
+      - "127.0.0.1:${RUNSENTRY_API_HOST_PORT:-8000}:8000"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      minio: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.156.0@sha256:125bdbeb7590cc1952c5b3430ecf14063568980c2c93d5b38676cc0446ed8108
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    environment:
+      RUNSENTRY_INGESTION_KEY: ${RUNSENTRY_INGESTION_KEY:-not-initialized}
+    volumes:
+      - ./deploy/otel-collector/config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+    depends_on:
+      canonicalizer: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "/otelcol-contrib", "validate", "--config=/etc/otelcol-contrib/config.yaml"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+
+  web:
+    image: runsentry-web:local
+    build:
+      context: .
+      dockerfile: deploy/docker/web.Dockerfile
+      args:
+        NEXT_PUBLIC_RUNSENTRY_API_URL: ${NEXT_PUBLIC_RUNSENTRY_API_URL:-}
+        RUNSENTRY_INTERNAL_API_URL: http://api:8000
+    environment:
+      NODE_ENV: production
+    ports:
+      - "127.0.0.1:${RUNSENTRY_WEB_HOST_PORT:-3000}:3000"
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+
+  cli:
+    <<: *python-image
+    profiles: ["tools"]
+    environment: *runsentry-env
+    volumes:
+      - .:/state
+    entrypoint: ["runsentry"]
+    depends_on:
+      api: { condition: service_healthy }
+
+  ollama:
+    image: ollama/ollama:0.9.6@sha256:f478761c18fea69b1624e095bce0f8aab06825d09ccabcd0f88828db0df185ce
+    profiles: ["judge"]
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+
+  ollama-pull:
+    image: ollama/ollama:0.9.6@sha256:f478761c18fea69b1624e095bce0f8aab06825d09ccabcd0f88828db0df185ce
+    profiles: ["judge"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    command: ["pull", "${DEMO_MODEL:-qwen3:0.6b}"]
+    depends_on:
+      ollama: { condition: service_healthy }
+    volumes:
+      - ollama-data:/root/.ollama
+    restart: "no"
+
+  demo-agent:
+    image: runsentry-demo-agent:local
+    build:
+      context: .
+      dockerfile: deploy/docker/demo.Dockerfile
+    profiles: ["judge"]
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_SERVICE_NAME: runsentry-custom-python-example
+      DEMO_MODEL_BASE_URL: http://ollama:11434/v1
+      DEMO_MODEL: ${DEMO_MODEL:-qwen3:0.6b}
+    depends_on:
+      otel-collector: { condition: service_healthy }
+      ollama-pull: { condition: service_completed_successfully }
+    restart: "no"
+
+  integration-tests:
+    image: runsentry-test:local
+    build:
+      context: .
+      dockerfile: deploy/docker/test.Dockerfile
+    profiles: ["test"]
+    environment:
+      <<: *runsentry-env
+      RUNSENTRY_CANONICALIZER_URL: http://canonicalizer:8001
+    command: ["pytest", "-m", "integration", "-q"]
+    depends_on:
+      canonicalizer: { condition: service_healthy }
+      worker: { condition: service_started }
+    restart: "no"
+
+  golden-emitter:
+    <<: *python-image
+    profiles: ["test"]
+    environment: *runsentry-env
+    command:
+      - python
+      - scripts/emit-golden.py
+      - --endpoint
+      - http://otel-collector:4318/v1/traces
+      - basic_chat
+      - streaming_llm_call
+      - single_tool_call
+      - retrieval
+      - tool_failure
+    depends_on:
+      otel-collector: { condition: service_healthy }
+    restart: "no"
+
+  golden-emitter-grpc:
+    <<: *python-image
+    profiles: ["test"]
+    environment: *runsentry-env
+    command:
+      - python
+      - scripts/emit-golden.py
+      - --protocol
+      - grpc
+      - --endpoint
+      - otel-collector:4317
+      - nested_tool_calls
+    depends_on:
+      otel-collector: { condition: service_healthy }
+    restart: "no"
+
+  e2e-tests:
+    image: runsentry-e2e:local
+    build:
+      context: .
+      dockerfile: deploy/docker/e2e.Dockerfile
+    profiles: ["test"]
+    environment:
+      RUNSENTRY_WEB_URL: http://web:3000
+      RUNSENTRY_ADMIN_EMAIL: ${RUNSENTRY_ADMIN_EMAIL:-admin@localhost}
+      RUNSENTRY_ADMIN_PASSWORD: ${RUNSENTRY_ADMIN_PASSWORD:-}
+      CI: ${CI:-}
+    depends_on:
+      golden-emitter: { condition: service_completed_successfully }
+      golden-emitter-grpc: { condition: service_completed_successfully }
+      web: { condition: service_healthy }
+    restart: "no"
+
+volumes:
+  postgres-data:
+  clickhouse-data:
+  minio-data:
+  ollama-data:

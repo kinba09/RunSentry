@@ -1,0 +1,29 @@
+case:
+  id: calculator-addition-judge
+  input:
+    messages:
+      - role: user
+        content: "Use the calculator tool to add 37 and 58, then explain the result in one sentence."
+  expected_output:
+    value: 95
+  expected_behavior:
+    tool_name: calculator
+    maximum_latency_ms: 120000
+  reference_context: []
+  metadata:
+    purpose: first-slice-local-judge
+  provenance:
+    source: manual
+    review_status: approved
+
+evaluators:
+  - name: tool_called
+    parameters:
+      tool_name: calculator
+      minimum_count: 1
+    required: true
+  - name: no_tool_error
+    required: true
+  - name: task_completion
+    configuration_version: "1"
+    required: false

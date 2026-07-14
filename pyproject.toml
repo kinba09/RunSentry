@@ -1,0 +1,62 @@
+[project]
+name = "runsentry-workspace"
+version = "0.1.0"
+description = "RunSentry development workspace"
+requires-python = ">=3.12,<3.15"
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "mypy>=1.15,<2",
+  "pre-commit>=4.2,<5",
+  "pytest>=8.3,<9",
+  "pytest-asyncio>=0.25,<1",
+  "pytest-cov>=6,<7",
+  "ruff>=0.11,<1",
+]
+
+[tool.uv.workspace]
+exclude = ["adapters/langgraph", "examples/custom-python-agent"]
+members = [
+  "apps/api",
+  "apps/cli",
+  "packages/canonical-schema",
+  "packages/config-core",
+  "packages/eval-core",
+  "packages/provider-core",
+  "packages/storage-core",
+  "services/canonicalizer",
+  "services/worker",
+]
+
+[tool.pytest.ini_options]
+addopts = "-ra --strict-config --strict-markers"
+asyncio_mode = "auto"
+testpaths = ["tests"]
+markers = [
+  "integration: requires Docker infrastructure",
+  "e2e: requires the full Docker Compose stack",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["apps/web"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "RUF"]
+ignore = ["E501", "S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"packages/storage-core/src/runsentry_storage/migrations.py" = ["ASYNC240"]
+"packages/storage-core/src/runsentry_storage/clickhouse.py" = ["S608"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+exclude = ["apps/web"]
+
+[[tool.mypy.overrides]]
+module = ["aioboto3.*", "botocore.*", "clickhouse_connect.*", "google.protobuf.*", "yaml"]
+ignore_missing_imports = true

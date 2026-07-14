@@ -1,0 +1,20 @@
+[project]
+name = "runsentry-example-agent"
+version = "0.1.0"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "httpx>=0.28,<1",
+  "opentelemetry-api>=1.34,<2",
+  "opentelemetry-exporter-otlp-proto-http>=1.34,<2",
+  "opentelemetry-sdk>=1.34,<2",
+]
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/demo_agent"]
+
+[project.scripts]
+runsentry-demo-agent = "demo_agent.main:main"

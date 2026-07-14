@@ -1,0 +1,13 @@
+[project]
+name = "runsentry-canonical-schema"
+version = "0.1.0"
+description = "Framework-neutral RunSentry observability contracts"
+requires-python = ">=3.12,<3.15"
+dependencies = ["pydantic>=2.11,<3"]
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "runsentry_schema"

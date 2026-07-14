@@ -1,0 +1,34 @@
+[project]
+name = "runsentry-worker"
+version = "0.1.0"
+description = "Durable canonicalization and evaluation worker"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "opentelemetry-proto>=1.34,<2",
+  "prometheus-client>=0.22,<1",
+  "protobuf>=6,<7",
+  "runsentry-canonical-schema",
+  "runsentry-config-core",
+  "runsentry-eval-core",
+  "runsentry-provider-core",
+  "runsentry-storage-core",
+  "sqlalchemy[asyncio]>=2.0.40,<3",
+  "structlog>=25,<26",
+]
+
+[tool.uv.sources]
+runsentry-canonical-schema = { workspace = true }
+runsentry-config-core = { workspace = true }
+runsentry-eval-core = { workspace = true }
+runsentry-provider-core = { workspace = true }
+runsentry-storage-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "runsentry_worker"
+
+[project.scripts]
+runsentry-worker = "runsentry_worker.main:run"
